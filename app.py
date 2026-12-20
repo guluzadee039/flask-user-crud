@@ -115,6 +115,74 @@ def get_user(user_id):
     return jsonify(row_to_dict(row)), 200
 
 
+# ---------- UPDATE ----------
+
+@app.route("/users/<int:user_id>", methods=["PUT"])
+def update_user(user_id):
+    with get_db() as conn:
+        existing = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if existing is None:
+        return jsonify({"error": "User not found"}), 404
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({"error": "Request body must be a non-empty JSON object"}), 400
+
+    allowed = {"name", "email", "age", "role"}
+    unknown = set(data) - allowed
+    if unknown:
+        return jsonify({"error": f"Unknown field(s): {', '.join(sorted(unknown))}"}), 400
+
+    updated = row_to_dict(existing)
+
+    if "name" in data:
+        name = data["name"]
+        if not isinstance(name, str) or not name.strip():
+            return jsonify({"error": "Field 'name' cannot be empty"}), 400
+        updated["name"] = name.strip()
+
+    if "email" in data:
+        email = data["email"]
+        if not isinstance(email, str) or not email.strip():
+            return jsonify({"error": "Field 'email' cannot be empty"}), 400
+        updated["email"] = email.strip().lower()
+
+    if "age" in data:
+        age = data["age"]
+        if age is not None and not is_valid_age(age):
+            return jsonify({"error": "Field 'age' must be a positive integer"}), 400
+        updated["age"] = age
+
+    if "role" in data:
+        role = data["role"]
+        if not isinstance(role, str) or not role.strip():
+            return jsonify({"error": "Field 'role' cannot be empty"}), 400
+        updated["role"] = role.strip()
+
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE users SET name = ?, email = ?, age = ?, role = ? WHERE id = ?",
+                (updated["name"], updated["email"], updated["age"], updated["role"], user_id),
+            )
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "Email already exists"}), 400
+
+    return jsonify(row_to_dict(row)), 200
+
+
+# ---------- DELETE ----------
+
+@app.route("/users/<int:user_id>", methods=["DELETE"])
+def delete_user(user_id):
+    with get_db() as conn:
+        cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    if cursor.rowcount == 0:
+        return jsonify({"error": "User not found"}), 404
+    return jsonify({"message": f"User {user_id} deleted successfully"}), 200
+
+
 init_db()
 
 if __name__ == "__main__":
